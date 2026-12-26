@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 r"""한글판 ISO·DLC 꾸러미 — 원본에서 «고칠 자리 목록»만 만들어 검사하고, 시킬 때만 쓴다
   python tools/x_pack.py plan                     # 쓰지 않고 원본 위에 덧씌워 읽어 보며 검사
-  python tools/x_pack.py write iso|tlad|tbogt <새 파일>   # 원본 사본을 만들고 고친 뒤 md5
+  python tools/x_pack.py write iso|solo|tlad|tbogt <새 파일>   # 원본 사본을 만들고 고친 뒤 md5
 ISO: 바뀐 파일 둘(common.rpf·xbox360.rpf)을 마지막 파일 뒤 빈자리에 넣고 목차의 자리·크기만 고친다(ISO 크기 그대로).
 DLC(STFS): 작아진 파일은 제자리, 커진 글꼴은 끝에 블록을 덧붙이고 해시표·머리 해시를 새로 계산한다. 서명은 못 만든다(Xenia·개조기용)."""
 import hashlib, io, os, shutil, struct, sys
@@ -27,12 +27,14 @@ class Over(io.RawIOBase):
         o = s.p; e = min(s.size, o + n); r = b''.join(s.at(k) for k in range(o // B, (e + B - 1) // B)) if e > o else b''; s.p = max(o, e); return r[o % B:o % B + max(0, e - o)]
 
 
-def iso():
+def iso(solo=False):
     v = Over(xiso.P); b, L = xiso.files(); end = max(o + n for _, o, n in L if n); v.f.seek(b + 0x10014); s, n = struct.unpack('<II', v.f.read(8)); d = b + s * 2048; v.f.seek(d); D = v.f.read(n)
     at = (end - b + 0xffff) // 0x10000 * 0x10000; want = {}
     for nm in ('common.rpf', 'xbox360.rpf'):          # default.xex 는 원본 그대로(업데이트 8 이 바탕으로 씀)
         z = rd(os.path.join(N, nm)); old = next(x for x in L if x[0] == nm); hit = [i for i in range(0, n - 14, 4) if D[i + 13] == len(nm) and D[i + 14:i + 14 + len(nm)].decode('latin-1') == nm and struct.unpack_from('<II', D, i + 4) == ((old[1] - b) // 2048, old[2])]; assert len(hit) == 1, nm
         assert b + at + len(z) <= os.path.getsize(xiso.P); v.put(b + at, z); v.put(d + hit[0] + 4, struct.pack('<II', at // 2048, len(z))); want[nm] = z; at = (at + len(z) + 0xffff) // 0x10000 * 0x10000
+    if solo:                                                    # 본편 전용: 한글 코드가 든 default.xex 를 제자리에(크기 같음)
+        z = rd(os.path.join(N, 'solo', 'default.xex')); old = next(x for x in L if x[0] == 'default.xex'); assert len(z) == old[2]; v.put(old[1], z); want['default.xex'] = z
     M = sorted(xiso.walk(v, b, s, n)); assert [x[0] for x in M] == [x[0] for x in L] and v.size == os.path.getsize(xiso.P)
     for x, y in zip(L, M):
         if x[0] in want: v.seek(y[1]); assert y[2] == len(want[x[0]]) and v.read(y[2]) == want[x[0]]
@@ -79,7 +81,7 @@ def pack(k):
     hd = get(0, S.first); assert hd[vd + 8:vd + 0x1c] == sha(get(tab(0, 2))) and hd[0x32c:0x340] == sha(hd[0x344:]); print(k, '블록', T0, '→', total, '새로 해시 확인', seen, '크기', os.path.getsize(p), '→', v.size); return v, p
 
 
-def make(k): return iso() if k == 'iso' else pack(k)
+def make(k): return iso(k == 'solo') if k in ('iso', 'solo') else pack(k)
 
 
 def write(k, dst):
